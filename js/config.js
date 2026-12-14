@@ -12,5 +12,11 @@
 window.XUPER_CONFIG = {
   proxyBase: "https://xuper-web.101112isa.workers.dev/",
   // Fuente de sesiones de respaldo (seeds). Si falla, portal.js prueba las demás.
-  seedsUrl: "https://raw.githubusercontent.com/cristianco7/XUPER-HYDRA-PORT-WEBOS/seeds/seeds.json"
+  seedsUrl: "https://raw.githubusercontent.com/cristianco7/XUPER-HYDRA-PORT-WEBOS/seeds/seeds.json",
+  // Respaldo: cuenta compartida del cliente webOS (credenciales públicas).
+  // Puedes sustituirla por tu propia cuenta: passwordMd5 = MD5(password + "cloudstream").
+  sharedAccount: {
+    email: "kinoplayer@outlook.es",
+    passwordMd5: "bd4e1615cb694654ff08bdb068864219"
+  }
 };

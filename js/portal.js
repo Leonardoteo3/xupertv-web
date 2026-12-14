@@ -22,9 +22,11 @@
   var USER_AGENT = "okhttp/3.12.12";
   var UA_CDN = "Ranger/4.9.4-17294ac0";
   var FIXED_MAC = "02:00:00:00:00:00";
+  var SHARED = CFG.sharedAccount || {};
 
   var session = { userId: "", userToken: "", sn: "", exp: 0, ready: false };
   var hostIndex = 0;
+  var usedShared = false;
 
   function deviceDict() {
     return {
@@ -116,6 +118,7 @@
         session.sn = String(seed.sn || "");
         session.exp = seedExpiry(seed);
         session.ready = true;
+        usedShared = false;
         return session;
       });
   }
@@ -143,7 +146,82 @@
     return fetchSeeds();
   }
 
-  function post(path, bean) {
+  // Respaldo del cliente webOS: sesión de cuenta compartida (v8/login).
+  // Solo se usa si la semilla es rechazada como "sesión muerta"/versión retirada.
+  function loginSharedSession() {
+    if (!SHARED.email || !SHARED.passwordMd5) {
+      return Promise.reject(new Error("sin cuenta compartida configurada"));
+    }
+    var bean = {
+      accountType: "2",
+      userName: SHARED.email,
+      password: SHARED.passwordMd5,
+      type: "1",
+      macAddr: FIXED_MAC,
+      areaCode: "",
+      verificationCode: "",
+      verificationToken: "",
+      matadata: "",
+      signdata: "",
+      channel: "default"
+    };
+    var payload = Object.assign({}, bean, deviceDict());
+    var encrypted = PortalCrypto.encryptBody(payload);
+    var host = HOSTS[hostIndex % HOSTS.length];
+    var target = "https://" + host + "/api/portalCore/v8/login";
+    var url = PROXY_BASE
+      ? (PROXY_BASE.replace(/\/$/, "") + "/portal?url=" + encodeURIComponent(target))
+      : target;
+    var headers = {
+      "Content-Type": "application/json;charset=utf-8",
+      apk: APP_ID,
+      apkVer: APK_VER_HEADER,
+      spkgVer: SPKG_VER
+    };
+    if (!PROXY_BASE) headers["User-Agent"] = USER_AGENT;
+    return fetch(url, { method: "POST", headers: headers, body: encrypted })
+      .then(function (r) { return r.text(); })
+      .then(function (text) {
+        var j;
+        try { j = JSON.parse(text); }
+        catch (e) { throw new Error("v8/login: respuesta no JSON"); }
+        var code = j.returnCode == null ? "" : String(j.returnCode);
+        if (code !== "" && code !== "0") {
+          var err = new Error("v8/login -> " + code + " " + (j.errorMessage || ""));
+          err.portalCode = code;
+          hostIndex++;
+          throw err;
+        }
+        var data = j.data;
+        if (typeof data === "string" && data) data = JSON.parse(PortalCrypto.decryptBlob(data));
+        if (!data || !data.userId || !data.userToken) throw new Error("v8/login sin credenciales");
+        session.userId = String(data.userId);
+        session.userToken = String(data.userToken);
+        session.sn = String(data.sn || session.sn || "").toLowerCase();
+        session.exp = nowSec() + 6 * 3600;
+        session.ready = true;
+        usedShared = true;
+        return session;
+      });
+  }
+
+  // Sesión rechazada por el portal: se prueba una vez con la cuenta compartida.
+  function post(path, bean, attempt) {
+    attempt = attempt || 0;
+    return postOnce(path, bean).catch(function (err) {
+      var code = err && err.portalCode;
+      var dead = code === "portal200001" || code === "aaa100027" || code === "aaa100028" ||
+        code === "aaa100080" || code === "aaa100082" || code === "aaa100083";
+      if (dead && attempt < 1 && !usedShared && path !== "v8/login") {
+        return loginSharedSession().then(function () {
+          return post(path, bean, attempt + 1);
+        }).catch(function () { throw err; });
+      }
+      throw err;
+    });
+  }
+
+  function postOnce(path, bean) {
     return ensureSession().then(function () {
       var payload = Object.assign(
         {
