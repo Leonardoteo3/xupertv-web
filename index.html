@@ -120,6 +120,10 @@
   <div class="overlay-msg" id="msg">
     <div class="spin" id="msgSpin"></div>
     <div id="msgText">Cargando…</div>
+    <div class="msg-actions" id="msgActions">
+      <button class="btn primary" id="btnMsgLinks" tabindex="0">Ver enlace</button>
+      <button class="btn" id="btnMsgWvc" tabindex="0">Web Video Caster</button>
+    </div>
   </div>
   <div class="help">H.265/TS se remuxea en el navegador (necesita extensión HEVC). Si falla: Ver enlace → Web Video Caster / VLC.</div>
 
@@ -180,17 +184,24 @@
   var msg = $("msg");
   var msgText = $("msgText");
   var msgSpin = $("msgSpin");
+  var msgActions = $("msgActions");
 
   function setStatus(text, cls) {
     statusEl.textContent = text;
     statusEl.className = "status" + (cls ? " " + cls : "");
   }
-  function showMsg(text, spinning) {
+  function showMsg(text, spinning, actions) {
     msgText.textContent = text || "…";
     msgSpin.style.display = spinning ? "block" : "none";
+    msg.classList.toggle("with-actions", !!actions);
+    if (msgActions) msgActions.style.display = actions ? "flex" : "none";
     msg.classList.add("show");
   }
-  function hideMsg() { msg.classList.remove("show"); }
+  function hideMsg() {
+    msg.classList.remove("show");
+    msg.classList.remove("with-actions");
+    if (msgActions) msgActions.style.display = "none";
+  }
   function friendlyError(err) {
     var m = String((err && err.message) || err || "");
     if (/portal200001|版本已停止使用/.test(m)) {
@@ -387,8 +398,7 @@
       hideMsg();
       setStatus("Error: " + err.message, "err");
       $("linksOut").value = "Error: " + friendlyError(err);
-      showMsg(friendlyError(err), false);
-      setTimeout(hideMsg, 3000);
+      showMsg(friendlyError(err), false, true);
     });
   }
 
@@ -404,8 +414,7 @@
     }).catch(function (err) {
       hideMsg();
       setStatus("Error: " + friendlyError(err), "err");
-      showMsg(friendlyError(err), false);
-      setTimeout(hideMsg, 3500);
+      showMsg(friendlyError(err), false, true);
     });
   }
 
@@ -485,7 +494,7 @@
         if (lastResolved) {
           $("linksOut").value = formatLinkBlock(lastResolved);
         }
-        showMsg("El navegador no puede reproducir este formato (H.265/TS). Comprueba la extensión HEVC o usa «Ver enlace» con Web Video Caster / VLC.", false);
+        showMsg("El navegador no puede reproducir este formato (H.265/TS). Comprueba la extensión HEVC o usa «Ver enlace» con Web Video Caster / VLC.", false, true);
         return;
       }
       var c = candidates[idx++];
@@ -877,6 +886,27 @@
     $("linksOut").value = formatLinkBlock(lastResolved);
     closePlayer();
     switchTab("links", true);
+  });
+  $("btnMsgLinks").addEventListener("click", function () {
+    hideMsg();
+    if (lastResolved) {
+      $("linksOut").value = formatLinkBlock(lastResolved);
+      switchTab("links", true);
+      return;
+    }
+    if (selectedItem) {
+      $("linksQ").value = selectedItem.id || selectedItem.channelCode || "";
+    }
+    switchTab("links");
+    $("linksQ").focus();
+  });
+  $("btnMsgWvc").addEventListener("click", function () {
+    if (lastResolved) {
+      openInWebVideoCaster(lastResolved);
+    } else {
+      // Sin stream resuelto, lleva a «Solo enlaces» para obtener la URL y pasarla a Caster.
+      $("btnMsgLinks").click();
+    }
   });
   $("btnLinksResolve").addEventListener("click", resolveLinksInput);
   $("btnLinksFromSelection").addEventListener("click", function () {

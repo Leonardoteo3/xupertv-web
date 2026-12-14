@@ -256,6 +256,18 @@ body {
     transform: rotate(360deg);
   }
 }
+.msg-actions {
+  display: none;
+  gap: 10px;
+  justify-content: center;
+  margin-top: 16px;
+}
+.overlay-msg.with-actions .msg-actions {
+  display: flex;
+}
+.msg-actions .btn {
+  min-width: 130px;
+}
 
 .help {
   position: fixed;
