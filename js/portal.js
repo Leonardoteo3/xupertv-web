@@ -685,6 +685,7 @@
 
   global.MagisPortal = {
     ensureSession: ensureSession,
+    loginShared: loginSharedSession,
     resolve: resolve,
     resolveSmart: resolveSmart,
     detail: detail,

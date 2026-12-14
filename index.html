@@ -64,6 +64,7 @@
       <button class="btn primary" id="btnSearch" tabindex="0">Buscar</button>
     </div>
     <button class="btn" id="btnSession" tabindex="0">Sesión</button>
+    <button class="btn" id="btnSharedLogin" tabindex="0">Login compartido</button>
     <div class="status" id="status">Iniciando…</div>
   </header>
 
@@ -191,6 +192,13 @@
     msg.classList.add("show");
   }
   function hideMsg() { msg.classList.remove("show"); }
+  function friendlyError(err) {
+    var m = String((err && err.message) || err || "");
+    if (/portal200001|版本已停止使用/.test(m)) {
+      return "El portal rechazó la versión del cliente (portal200001).";
+    }
+    return m;
+  }
   function escapeHtml(s) {
     return String(s || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
   }
@@ -859,6 +867,19 @@
   $("btnSearch").addEventListener("click", doSearch);
   $("q").addEventListener("keydown", function (e) { if (e.key === "Enter") doSearch(); });
   $("btnSession").addEventListener("click", refreshSession);
+  $("btnSharedLogin").addEventListener("click", function () {
+    showMsg("Iniciando sesión compartida…", true);
+    MagisPortal.loginShared().then(function (s) {
+      hideMsg();
+      setStatus("Sesión compartida OK · user " + s.userId, "ok");
+      setTimeout(hideMsg, 1200);
+    }).catch(function (err) {
+      hideMsg();
+      setStatus("Login: " + friendlyError(err), "err");
+      showMsg("Login: " + friendlyError(err), false);
+      setTimeout(hideMsg, 3500);
+    });
+  });
   $("btnClose").addEventListener("click", closePlayer);
   $("btnCopy").addEventListener("click", copyResolved);
   var btnWvc = $("btnWvc");
