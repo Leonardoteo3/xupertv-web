@@ -5,7 +5,8 @@
 (function (global) {
   "use strict";
 
-  var KEY_HEX = "e7af1ed7de1ffddd7bd3fe37ebdffde9ef3fe1ae39edfeb8";
+  var KEY_HEX = (global.XUPER_CONFIG && global.XUPER_CONFIG.portalKey) ||
+    "e7af1ed7de1ffddd7bd3fe37ebdffde9ef3fe1ae39edfeb8";
 
   // Minimal TripleDES ECB (EDE) using WebCrypto where possible is not available for 3DES,
   // so we ship a compact pure-JS implementation sufficient for 8-byte blocks.

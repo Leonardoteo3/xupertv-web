@@ -5,8 +5,8 @@
 (function (global) {
   "use strict";
 
-  var HOSTS = ["osuhk.m3x8o50te.com", "oogoy.f30c96w8.com"];
   var CFG = global.XUPER_CONFIG || {};
+  var HOSTS = CFG.hosts || ["osuhk.m3x8o50te.com", "oogoy.f30c96w8.com"];
   // La fuente antigua (xuper-plugin/kino-plugin-xuper, rama seeds) pasó a seeds.enc.json (cifrado) y daba 404.
   // Fuentes públicas de semillas en texto plano, en orden de preferencia.
   var SEEDS_URLS = [CFG.seedsUrl,
@@ -16,9 +16,14 @@
   var PROXY_BASE = CFG.proxyBase || "";
   var PORTAL_CODE = "masnew";
   var APP_ID = "com.android.msandroid";
-  var APK_VERSION = "49902";
-  var APK_VER_HEADER = "43404";
-  var SPKG_VER = "2025-08-07 05:40:11_36_16_";
+  var APK_VERSION = CFG.apkVersion || "49902";
+  var APK_VER_HEADER = CFG.apkVerHeader || "43404";
+  var SPKG_VER = CFG.spkgVer || "2025-08-07 05:40:11_36_16_";
+  var META_SALT = CFG.clientMetaSalt || "";
+  var SNTOKEN_SALT = "ntFT65w6itH!lHCPw7D=@qnsFC5adD28";
+  var SDK_VER = CFG.sdkVer || 36;
+  var RESERVE1 = CFG.fixedReserve1 || "";
+  var DRM_ID = CFG.fixedDrmId || "";
   var USER_AGENT = "okhttp/3.12.12";
   var UA_CDN = "Ranger/4.9.4-17294ac0";
   var FIXED_MAC = "02:00:00:00:00:00";
@@ -28,8 +33,77 @@
   var hostIndex = 0;
   var usedShared = false;
 
-  function deviceDict() {
-    return {
+  // MD5 (para X-Client-Meta del protocolo webOS). Las constantes K se calculan con sin().
+  function md5Hex(str) {
+    function add(x, y) {
+      var l = (x & 0xffff) + (y & 0xffff);
+      return ((l & 0xffff) | (((x >> 16) + (y >> 16) + (l >> 16)) << 16)) >>> 0;
+    }
+    function rotl(x, n) { return (x << n) | (x >>> (32 - n)); }
+    var S = [7,12,17,22, 7,12,17,22, 7,12,17,22, 7,12,17,22,
+             5,9,14,20, 5,9,14,20, 5,9,14,20, 5,9,14,20,
+             4,11,16,23, 4,11,16,23, 4,11,16,23, 4,11,16,23,
+             6,10,15,21, 6,10,15,21, 6,10,15,21, 6,10,15,21];
+    var K = [];
+    for (var k = 0; k < 64; k++) K[k] = Math.floor(Math.abs(Math.sin(k + 1)) * 4294967296) >>> 0;
+    var bytes = [];
+    for (var i = 0; i < str.length; i++) {
+      var c = str.charCodeAt(i);
+      if (c < 128) bytes.push(c);
+      else if (c < 2048) bytes.push(0xc0 | (c >> 6), 0x80 | (c & 63));
+      else bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+    }
+    var bits = bytes.length * 8;
+    bytes.push(0x80);
+    while (bytes.length % 64 !== 56) bytes.push(0);
+    bytes.push(bits & 255, (bits >>> 8) & 255, (bits >>> 16) & 255, (bits >>> 24) & 255, 0, 0, 0, 0);
+    var a0 = 0x67452301, b0 = 0xefcdab89, c0 = 0x98badcfe, d0 = 0x10325476;
+    for (var off = 0; off < bytes.length; off += 64) {
+      var M = [];
+      for (var j = 0; j < 16; j++) {
+        M[j] = (bytes[off+4*j] | (bytes[off+4*j+1] << 8) | (bytes[off+4*j+2] << 16) | (bytes[off+4*j+3] << 24)) >>> 0;
+      }
+      var A = a0, B = b0, C = c0, D = d0;
+      for (var n = 0; n < 64; n++) {
+        var F, g;
+        if (n < 16) { F = (B & C) | (~B & D); g = n; }
+        else if (n < 32) { F = (D & B) | (~D & C); g = (5*n + 1) % 16; }
+        else if (n < 48) { F = B ^ C ^ D; g = (3*n + 5) % 16; }
+        else { F = C ^ (B | ~D); g = (7*n) % 16; }
+        var t = D; D = C; C = B;
+        B = add(B, rotl(add(add(A, F), add(K[n], M[g])), S[n]));
+        A = t;
+      }
+      a0 = add(a0, A); b0 = add(b0, B); c0 = add(c0, C); d0 = add(d0, D);
+    }
+    function h32(x) {
+      var s = "";
+      for (var q = 0; q < 4; q++) s += ("0" + ((x >>> (q * 8)) & 255).toString(16)).slice(-2);
+      return s;
+    }
+    return h32(a0) + h32(b0) + h32(c0) + h32(d0);
+  }
+
+  function randomHex(n) {
+    var out = new Uint8Array(n);
+    if (global.crypto && global.crypto.getRandomValues) global.crypto.getRandomValues(out);
+    else for (var i = 0; i < n; i++) out[i] = Math.floor(Math.random() * 256);
+    var s = "";
+    for (var j = 0; j < n; j++) s += ("0" + out[j].toString(16)).slice(-2);
+    return s;
+  }
+  function randomMac() { return randomHex(6).match(/../g).join(":"); }
+  function addTraceHeaders(headers) {
+    if (!META_SALT) return headers;
+    var trace = randomHex(16);
+    trace = trace.slice(0,8) + "-" + trace.slice(8,12) + "-" + trace.slice(12,16) + "-" + trace.slice(16,20) + "-" + trace.slice(20);
+    headers["X-Request-Trace"] = trace;
+    headers["X-Client-Meta"] = md5Hex(trace + META_SALT);
+    return headers;
+  }
+
+  function deviceDict(mint) {
+    var d = {
       loginType: "2",
       appLanguage: "en",
       hardwareInfo: "ranchu",
@@ -37,10 +111,10 @@
       product: "sdk_gphone64_arm64",
       cpu: "arm64-v8a",
       B29: "",
-      reserve1: "",
+      reserve1: RESERVE1,
       deviceToken: "",
-      drmId: "",
-      sdkVer: 36,
+      drmId: DRM_ID,
+      sdkVer: SDK_VER,
       board: "goldfish_arm64",
       brand: "google",
       cpuAbi: "arm64-v8a",
@@ -57,8 +131,19 @@
       verId: "",
       appId: APP_ID,
       apkVersion: APK_VERSION,
+      sysVersion: SPKG_VER,
+      sn: session.sn,
       mac: FIXED_MAC
     };
+    if (mint) {
+      d.androidId = randomHex(8);
+      d.cpuId = randomHex(8);
+      d.serialNumber = randomHex(8);
+      d.etheMac = randomMac();
+      d.gatewayMac = randomMac();
+      d.wifiMac = randomMac();
+    }
+    return d;
   }
 
   function slbBean() {
@@ -138,11 +223,43 @@
     return next();
   }
 
+  // Sesión propia anónima (v3/snToken + v8/active), como el cliente webOS:
+  // el portal emite los tokens de CDN usando nuestra IP, no la del dueño de la semilla.
+  function mintOwnSession() {
+    return postOnce("v3/snToken", {}, true).then(function (a) {
+      var token = a && a.snToken;
+      if (!token) throw new Error("sin snToken");
+      var sn = String(a.sn || md5Hex(token + SNTOKEN_SALT)).toLowerCase();
+      return postOnce("v8/active", {
+        snToken: token,
+        authVersion: "", authCode: "", preCode: "",
+        macAddr: FIXED_MAC, reserve1: "", openNum: 4,
+        channel: "default", matadata: "", signdata: "", _sn: sn
+      }, true).then(function (r) {
+        if (!r || !r.userId || !r.userToken) throw new Error("sesión propia sin token");
+        session.userId = String(r.userId);
+        session.userToken = String(r.userToken);
+        session.sn = sn;
+        session.exp = nowSec() + 6 * 3600;
+        session.ready = true;
+        session.shared = false;
+        session.own = true;
+        return session;
+      });
+    });
+  }
+
+  var ownTried = false;
   function ensureSession() {
     if (session.ready && session.userId && session.userToken) {
       if (!session.exp || session.exp > nowSec() + 60) {
         return Promise.resolve(session);
       }
+      ownTried = false;
+    }
+    if (!ownTried) {
+      ownTried = true;
+      return mintOwnSession().catch(function () { return fetchSeeds(); });
     }
     return fetchSeeds();
   }
@@ -180,6 +297,7 @@
       spkgVer: SPKG_VER
     };
     if (!PROXY_BASE) headers["User-Agent"] = USER_AGENT;
+    addTraceHeaders(headers);
     return fetch(url, { method: "POST", headers: headers, body: encrypted })
       .then(function (r) { return r.text(); })
       .then(function (text) {
@@ -223,16 +341,23 @@
     });
   }
 
-  function postOnce(path, bean) {
-    return ensureSession().then(function () {
+  function postOnce(path, bean, skipSession) {
+    return (skipSession ? Promise.resolve() : ensureSession()).then(function () {
+      var dev = deviceDict(path === "v3/snToken");
+      var b = bean || {};
+      if (b._sn) {
+        dev.sn = String(b._sn);
+        b = Object.assign({}, b);
+        delete b._sn;
+      }
       var payload = Object.assign(
         {
           portalCode: PORTAL_CODE,
           userId: session.userId,
           userToken: session.userToken
         },
-        bean || {},
-        deviceDict()
+        b,
+        dev
       );
       var encrypted = PortalCrypto.encryptBody(payload);
       var host = HOSTS[hostIndex % HOSTS.length];
@@ -247,6 +372,7 @@
         spkgVer: SPKG_VER
       };
       if (!PROXY_BASE) headers["User-Agent"] = USER_AGENT;
+      addTraceHeaders(headers);
 
       return fetch(url, {
         method: "POST",

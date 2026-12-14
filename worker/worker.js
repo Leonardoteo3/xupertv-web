@@ -53,9 +53,15 @@ export default {
         "User-Agent": "okhttp/3.12.12",
         "Content-Type": request.headers.get("Content-Type") || "application/json;charset=utf-8",
         apk: request.headers.get("apk") || "com.android.msandroid",
-        apkVer: request.headers.get("apkVer") || "43404",
-        spkgVer: request.headers.get("spkgVer") || "2025-08-07 05:40:11_36_16_",
+        apkVer: request.headers.get("apkVer") || "49920",
+        spkgVer: request.headers.get("spkgVer") || "2024-12-06 10:43:45_33_13_",
       };
+      // Protocolo webOS: el portal exige estas dos cabeceras; el navegador no puede
+      // enviarlas directamente por CORS, así que el worker las reenvía.
+      const trace = request.headers.get("X-Request-Trace");
+      const meta = request.headers.get("X-Client-Meta");
+      if (trace) headers["X-Request-Trace"] = trace;
+      if (meta) headers["X-Client-Meta"] = meta;
       const init = { method: request.method, headers };
       if (request.method !== "GET" && request.method !== "HEAD") {
         init.body = await request.arrayBuffer();
@@ -84,7 +90,12 @@ export default {
         App: "com.android.msandroid",
         "App-Version": "49902",
       };
-      if (auth) headers["Content-Auth"] = auth;
+      if (auth) {
+        headers["Content-Auth"] = auth;
+        // El token de CDN se emite para la IP del dispositivo que activó la sesión.
+        const m = /(?:^|&)client_ip=([^&]+)/.exec(auth);
+        if (m) headers["X-Forwarded-For"] = decodeURIComponent(m[1]);
+      }
       if (license) headers["Content-License"] = license;
       if (target.includes(".m3u8")) headers["X-Buffer"] = "0";
 

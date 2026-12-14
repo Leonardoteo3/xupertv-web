@@ -18,5 +18,21 @@ window.XUPER_CONFIG = {
   sharedAccount: {
     email: "kinoplayer@outlook.es",
     passwordMd5: "bd4e1615cb694654ff08bdb068864219"
-  }
+  },
+  // Protocolo del cliente webOS (XuperTV 3.1.86, WiwyXuper 49920).
+  // Requiere worker que reenvíe X-Request-Trace y X-Client-Meta (ver worker/worker.js).
+  portalKey: "db5ddfdb869cff5e1beffe1cd37fdadb4f7fdfcdde69dd5b",
+  apkVersion: "49920",
+  apkVerHeader: "49920",
+  spkgVer: "2024-12-06 10:43:45_33_13_",
+  clientMetaSalt: "213f24ac-14b7-4c03-a209-383ead1b014f",
+  fixedReserve1: "583442714b345572434a4d5769637461545a735936413d3d",
+  fixedDrmId: "0iSGEyv2EqiS/nqI/I3hqdu12irw5Q3/uqrWvRFx9bM=",
+  sdkVer: 33,
+  hosts: [
+    "edastu.udigkkrc.com", "brkhzs.udigkkrc.com", "mptec.dhkrxuzcy.com",
+    "ftmrmy.jdfey0cd.com", "fuxok.nguvmqhpk.com", "eajmnp.hcgv1dt8.com",
+    "hinumz.a878kkoyc.com", "krdwvd.swcaw7qx.com",
+    "osuhk.m3x8o50te.com", "oogoy.f30c96w8.com"
+  ]
 };
