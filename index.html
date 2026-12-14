@@ -121,11 +121,12 @@
     <div class="spin" id="msgSpin"></div>
     <div id="msgText">Cargando…</div>
   </div>
-  <div class="help">Si no reproduce en el navegador: Ver enlace → Web Video Caster / VLC (normal con H.265)</div>
+  <div class="help">H.265/TS se remuxea en el navegador (necesita extensión HEVC). Si falla: Ver enlace → Web Video Caster / VLC.</div>
 
   <script src="js/config.js"></script>
   <script src="js/crypto-portal.js"></script>
   <script src="js/portal.js"></script>
+  <script src="js/mpegts.min.js"></script>
   <script>
 (function () {
   "use strict";
@@ -145,6 +146,7 @@
   var lastResolved = null;
   var selectedItem = null;
   var linksMode = false;
+  var msePlayer = null;
 
   var GENRE_PRESETS = [
     "all", "Action", "Adventure", "Animation", "Anime", "Comedy", "Crime",
@@ -400,10 +402,18 @@
     });
   }
 
+  function stopMse() {
+    if (msePlayer) {
+      try { msePlayer.destroy(); } catch (e) {}
+      msePlayer = null;
+    }
+  }
+
   function openPlayer(stream, item) {
     $("playName").textContent = stream.name || item.title || item.name || "—";
     $("playTech").textContent = [stream.quality, stream.codec, stream.audio, stream.fmt || stream.mime, stream.kind].filter(Boolean).join(" · ");
     playerScreen.classList.add("active");
+    stopMse();
     video.removeAttribute("src");
     video.load();
 
@@ -411,6 +421,7 @@
     var idx = 0;
 
     function playUrl(u, via) {
+      stopMse();
       video.src = u;
       var onErr = function () {
         video.removeEventListener("error", onErr);
@@ -427,39 +438,76 @@
       video.play().catch(function () {});
     }
 
+    // TS no lo reproduce <video> directamente: mpegts.js lo remuxea a fMP4 por Media Source Extensions.
+    function playMse(u) {
+      stopMse();
+      var p;
+      try {
+        p = window.mpegts.createPlayer(
+          { type: "mpegts", url: u, isLive: false },
+          { enableWorker: false, lazyLoadMaxDuration: 0, seekType: "range" }
+        );
+      } catch (e) { tryNext(); return; }
+      msePlayer = p;
+      var settled = false;
+      p.on(window.mpegts.Events.MEDIA_INFO, function () {
+        if (settled) return;
+        settled = true;
+        setStatus("Reproduciendo (TS → MSE)", "ok");
+      });
+      p.on(window.mpegts.Events.ERROR, function () {
+        if (settled) return;
+        settled = true;
+        stopMse();
+        tryNext();
+      });
+      try {
+        p.attachMediaElement(video);
+        p.load();
+        var pr = p.play();
+        if (pr && pr.catch) pr.catch(function () {});
+      } catch (e) {
+        stopMse();
+        tryNext();
+      }
+    }
+
     function tryNext() {
       if (idx >= candidates.length) {
         setStatus("Navegador no reproduce · usa player externo", "err");
         if (lastResolved) {
           $("linksOut").value = formatLinkBlock(lastResolved);
         }
-        showMsg("El navegador no puede reproducir este formato (suele ser H.265/TS). Usa «Ver enlace» o Web Video Caster / VLC.", false);
+        showMsg("El navegador no puede reproducir este formato (H.265/TS). Comprueba la extensión HEVC o usa «Ver enlace» con Web Video Caster / VLC.", false);
         return;
       }
       var c = candidates[idx++];
       setStatus("CDN " + (c.host || "") + "…");
       var proxyBase = (window.XUPER_CONFIG && window.XUPER_CONFIG.proxyBase) || "";
+      var u;
       if (proxyBase) {
-        var proxied = proxyBase.replace(/\/$/, "") + "/stream?url=" + encodeURIComponent(c.url) +
+        u = proxyBase.replace(/\/$/, "") + "/stream?url=" + encodeURIComponent(c.url) +
           "&auth=" + encodeURIComponent(c.auth || "") +
           "&license=" + encodeURIComponent(stream.license || (stream.headers && stream.headers["Content-License"]) || "");
-        playUrl(proxied, "proxy");
-        return;
-      }
-      if (location.protocol === "http:" || location.protocol === "https:") {
-        var local = location.origin + "/proxy?url=" + encodeURIComponent(c.url) +
+      } else if (location.protocol === "http:" || location.protocol === "https:") {
+        u = location.origin + "/proxy?url=" + encodeURIComponent(c.url) +
           "&auth=" + encodeURIComponent(c.auth || "") +
           "&license=" + encodeURIComponent(stream.license || "");
-        playUrl(local, "proxy");
-        return;
+      } else {
+        u = c.url;
       }
-      playUrl(c.url);
+      // El contenedor TS necesita remux; MP4 lo deja al navegador (con HEVC instalada).
+      var useMse = !!window.mpegts && window.mpegts.isSupported() &&
+        (stream.fmt === "ts" || /\.ts(\?|$)/i.test(c.url));
+      if (useMse) playMse(u);
+      else playUrl(u, u === c.url ? "" : "proxy");
     }
     tryNext();
     $("btnClose").focus();
   }
 
   function closePlayer() {
+    stopMse();
     video.pause();
     video.removeAttribute("src");
     video.load();
