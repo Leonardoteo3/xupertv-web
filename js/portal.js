@@ -6,8 +6,14 @@
   "use strict";
 
   var HOSTS = ["osuhk.m3x8o50te.com", "oogoy.f30c96w8.com"];
-  var SEEDS_URL = "https://raw.githubusercontent.com/xuper-plugin/kino-plugin-xuper/seeds/seeds.json";
-  var PROXY_BASE = (global.XUPER_CONFIG && global.XUPER_CONFIG.proxyBase) || "";
+  var CFG = global.XUPER_CONFIG || {};
+  // La fuente antigua (xuper-plugin/kino-plugin-xuper, rama seeds) pasó a seeds.enc.json (cifrado) y daba 404.
+  // Fuentes públicas de semillas en texto plano, en orden de preferencia.
+  var SEEDS_URLS = [CFG.seedsUrl,
+    "https://raw.githubusercontent.com/cristianco7/XUPER-HYDRA-PORT-WEBOS/seeds/seeds.json",
+    "https://raw.githubusercontent.com/xuper-plugin/kino-plugin-xuper/seeds/seeds.json"
+  ].filter(function (u, i, a) { return !!u && a.indexOf(u) === i; });
+  var PROXY_BASE = CFG.proxyBase || "";
   var PORTAL_CODE = "masnew";
   var APP_ID = "com.android.msandroid";
   var APK_VERSION = "49902";
@@ -93,14 +99,16 @@
     return valid[0];
   }
 
-  function fetchSeeds() {
-    return fetch(SEEDS_URL, { cache: "no-store" })
+  function fetchOneSeed(url) {
+    return fetch(url, { cache: "no-store" })
       .then(function (r) {
         if (!r.ok) throw new Error("seeds HTTP " + r.status);
         return r.json();
       })
-      .then(function (list) {
-        if (!Array.isArray(list) || !list.length) throw new Error("seeds vacíos");
+      .then(function (data) {
+        // Dos formatos: array directo o { at, seeds: [...] }
+        var list = Array.isArray(data) ? data : (data && Array.isArray(data.seeds) ? data.seeds : null);
+        if (!list || !list.length) throw new Error("seeds vacíos");
         var seed = pickSeed(list);
         if (!seed) throw new Error("ningún seed vigente");
         session.userId = String(seed.userId);
@@ -110,6 +118,20 @@
         session.ready = true;
         return session;
       });
+  }
+
+  function fetchSeeds() {
+    var i = 0, lastErr;
+    function next() {
+      if (i >= SEEDS_URLS.length) throw lastErr || new Error("sin fuentes de seeds");
+      var url = SEEDS_URLS[i++];
+      return fetchOneSeed(url).catch(function (e) {
+        lastErr = e;
+        if (i < SEEDS_URLS.length) return next();
+        throw e;
+      });
+    }
+    return next();
   }
 
   function ensureSession() {
