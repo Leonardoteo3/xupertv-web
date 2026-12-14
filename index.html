@@ -762,7 +762,8 @@
       .then(function (s) {
         hideMsg();
         var left = s.exp ? Math.max(0, Math.round((s.exp - Date.now() / 1000) / 60)) : "?";
-        setStatus("Sesión OK · " + left + " min", "ok");
+        var kind = s.shared ? "compartida" : (s.userToken ? "semilla" : "—");
+        setStatus("Sesión " + kind + " · user " + (s.userId || "?") + " · " + left + " min", "ok");
       })
       .catch(function (err) {
         hideMsg();
@@ -871,8 +872,11 @@
     showMsg("Iniciando sesión compartida…", true);
     MagisPortal.loginShared().then(function (s) {
       hideMsg();
-      setStatus("Sesión compartida OK · user " + s.userId, "ok");
-      setTimeout(hideMsg, 1200);
+      var left = s.exp ? Math.max(0, Math.round((s.exp - Date.now() / 1000) / 60)) : "?";
+      var line = "Sesión compartida OK · user " + s.userId + " · " + left + " min";
+      setStatus(line, "ok");
+      showMsg(line, false);
+      setTimeout(hideMsg, 2500);
     }).catch(function (err) {
       hideMsg();
       setStatus("Login: " + friendlyError(err), "err");

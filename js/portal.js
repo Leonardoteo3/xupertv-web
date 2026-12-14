@@ -24,7 +24,7 @@
   var FIXED_MAC = "02:00:00:00:00:00";
   var SHARED = CFG.sharedAccount || {};
 
-  var session = { userId: "", userToken: "", sn: "", exp: 0, ready: false };
+  var session = { userId: "", userToken: "", sn: "", exp: 0, ready: false, shared: false };
   var hostIndex = 0;
   var usedShared = false;
 
@@ -118,6 +118,7 @@
         session.sn = String(seed.sn || "");
         session.exp = seedExpiry(seed);
         session.ready = true;
+        session.shared = false;
         usedShared = false;
         return session;
       });
@@ -200,6 +201,7 @@
         session.sn = String(data.sn || session.sn || "").toLowerCase();
         session.exp = nowSec() + 6 * 3600;
         session.ready = true;
+        session.shared = true;
         usedShared = true;
         return session;
       });
