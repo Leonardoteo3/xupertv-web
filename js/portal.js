@@ -25,6 +25,10 @@
 
   var session = { userId: "", userToken: "", sn: "", exp: 0, ready: false };
   var hostIndex = 0;
+  var seedPool = [], seedUsed = {};
+  var seedKey = function (s) {
+    return String(s && s.sn || "") + "|" + String(s && s.userToken || "").slice(-8);
+  };
 
   function deviceDict() {
     return {
@@ -85,18 +89,28 @@
     return m > 0 ? m + 12 * 3600 : 0;
   }
 
-  function pickSeed(list) {
+  function pickSeed(list, skip) {
     var now = nowSec();
-    var valid = list.filter(function (s) {
-      return s && s.userId && s.userToken && seedExpiry(s) > now + 120;
+    var fresh = list.filter(function (s) {
+      return s && s.userId && s.userToken && seedExpiry(s) > now + 120 &&
+        !(skip && skip[seedKey(s)]);
     });
-    if (!valid.length) {
-      // último recurso: cualquier seed con userId/token (el portal dirá si vale)
-      valid = list.filter(function (s) { return s && s.userId && s.userToken; });
-    }
+    var valid = fresh.length ? fresh : list.filter(function (s) {
+      return s && s.userId && s.userToken && !(skip && skip[seedKey(s)]);
+    });
     if (!valid.length) return null;
     valid.sort(function (a, b) { return seedExpiry(b) - seedExpiry(a); });
     return valid[0];
+  }
+
+  function applySeed(seed) {
+    session.userId = String(seed.userId);
+    session.userToken = String(seed.userToken);
+    session.sn = String(seed.sn || "");
+    session.exp = seedExpiry(seed);
+    session.ready = true;
+    seedUsed[seedKey(seed)] = true;
+    return session;
   }
 
   function fetchOneSeed(url) {
@@ -109,14 +123,10 @@
         // Dos formatos: array directo o { at, seeds: [...] }
         var list = Array.isArray(data) ? data : (data && Array.isArray(data.seeds) ? data.seeds : null);
         if (!list || !list.length) throw new Error("seeds vacíos");
+        seedPool = list;
         var seed = pickSeed(list);
         if (!seed) throw new Error("ningún seed vigente");
-        session.userId = String(seed.userId);
-        session.userToken = String(seed.userToken);
-        session.sn = String(seed.sn || "");
-        session.exp = seedExpiry(seed);
-        session.ready = true;
-        return session;
+        return applySeed(seed);
       });
   }
 
@@ -143,7 +153,31 @@
     return fetchSeeds();
   }
 
-  function post(path, bean) {
+  // El portal puede rechazar la versión de una semilla prestada (portal200001):
+  // se descarta y se prueba otra semilla, como hace el cliente de Kino.
+  function rotateSeed() {
+    session.ready = false;
+    session.userId = "";
+    session.userToken = "";
+    var seed = pickSeed(seedPool, seedUsed);
+    if (seed) { applySeed(seed); return Promise.resolve(session); }
+    seedUsed = {};
+    return fetchSeeds();
+  }
+
+  function post(path, bean, attempt) {
+    attempt = attempt || 0;
+    return postOnce(path, bean).catch(function (err) {
+      if (err && err.portalCode === "portal200001" && attempt < 3) {
+        return rotateSeed().then(function () {
+          return post(path, bean, attempt + 1);
+        });
+      }
+      throw err;
+    });
+  }
+
+  function postOnce(path, bean) {
     return ensureSession().then(function () {
       var payload = Object.assign(
         {

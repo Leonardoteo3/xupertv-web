@@ -191,6 +191,13 @@
     msg.classList.add("show");
   }
   function hideMsg() { msg.classList.remove("show"); }
+  function friendlyError(err) {
+    var m = String((err && err.message) || err || "");
+    if (/portal200001|版本已停止使用/.test(m)) {
+      return "El portal rechazó la versión del cliente (portal200001). Usa la app oficial/Kino o «Solo enlaces» con VLC / Web Video Caster.";
+    }
+    return m;
+  }
   function escapeHtml(s) {
     return String(s || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
   }
@@ -379,8 +386,8 @@
     }).catch(function (err) {
       hideMsg();
       setStatus("Error: " + err.message, "err");
-      $("linksOut").value = "Error: " + err.message;
-      showMsg(err.message, false);
+      $("linksOut").value = "Error: " + friendlyError(err);
+      showMsg(friendlyError(err), false);
       setTimeout(hideMsg, 3000);
     });
   }
@@ -396,8 +403,8 @@
       openPlayer(stream, item);
     }).catch(function (err) {
       hideMsg();
-      setStatus("Error: " + (err.message || err), "err");
-      showMsg("Error: " + (err.message || err), false);
+      setStatus("Error: " + friendlyError(err), "err");
+      showMsg(friendlyError(err), false);
       setTimeout(hideMsg, 3500);
     });
   }
